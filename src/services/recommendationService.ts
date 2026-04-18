@@ -1,9 +1,3 @@
-/**
- * خدمة التوصيات - تعمل على البيانات الحقيقية من ملفات Excel
- * حالياً: محاكاة محلية
- * لاحقاً: سيتم استبدالها باستدعاءات API حقيقية للخوارزمية الجينية
- */
-
 import {
   loadData, getUsers, getProducts, getBehaviors, getRatings,
   type User, type Product,
@@ -39,7 +33,6 @@ export async function getRecommendationsByCategory(userId: number): Promise<{ pr
   const userBehaviors = behaviors.filter((b) => b.user_id === userId);
   const interactedIds = new Set(userBehaviors.map((b) => b.product_id));
 
-  // الفئة الأكثر تفاعلاً
   const catCount: Record<string, number> = {};
   userBehaviors.forEach((b) => {
     const p = products.find((pr) => pr.product_id === b.product_id);
@@ -70,7 +63,6 @@ export async function getRecommendationsBySimilarUsers(userId: number): Promise<
 
   const userInteracted = new Set(behaviors.filter((b) => b.user_id === userId).map((b) => b.product_id));
 
-  // مستخدمون من نفس الدولة أو فئة عمرية مشابهة
   const similarUsers = users.filter(
     (u) => u.user_id !== userId && (u.country === user.country || Math.abs(u.age - user.age) <= 5)
   );
@@ -128,24 +120,22 @@ export async function getOptimizedRecommendations(userId: number): Promise<Produ
   const behaviors = getBehaviors();
   const products = getProducts();
   const users = getUsers();
+  const ratings = getRatings();
   const user = users.find((u) => u.user_id === userId);
   if (!user) return [];
 
   const userBehaviors = behaviors.filter((b) => b.user_id === userId);
   const interactedIds = new Set(userBehaviors.map((b) => b.product_id));
 
-  // خوارزمية محسنة: مزيج من الفئة، المستخدمين المشابهين، والتقييمات العالية
-  // مع النظر في ميزانية المستخدم، العمر، الدولة، والسلوك
   const similarUsers = users.filter(
     (u) => u.user_id !== userId &&
-           (u.country === user.country || Math.abs(u.age - user.age) <= 5) &&
-           Math.abs(u.budget - user.budget) <= 500
+           (u.country === user.country || Math.abs(u.age - user.age) <= 10) &&
+           Math.abs(u.budget - user.budget) <= 1000
   );
 
   const productScores: Record<number, number> = {};
   const categoryScores: Record<string, number> = {};
 
-  // نقاط من السلوك الشخصي
   userBehaviors.forEach((b) => {
     const p = products.find((pr) => pr.product_id === b.product_id);
     if (p) {
@@ -155,7 +145,6 @@ export async function getOptimizedRecommendations(userId: number): Promise<Produ
     }
   });
 
-  // نقاط من المستخدمين المشابهين
   similarUsers.forEach((su) => {
     behaviors
       .filter((b) => b.user_id === su.user_id && !interactedIds.has(b.product_id))
@@ -165,26 +154,51 @@ export async function getOptimizedRecommendations(userId: number): Promise<Produ
       });
   });
 
-  // ترتيب المنتجات حسب النقاط، مع فلترة حسب الميزانية والفئة المفضلة
+  const productRatings: Record<number, { sum: number; count: number }> = {};
+  ratings.forEach((r) => {
+    if (!productRatings[r.product_id]) productRatings[r.product_id] = { sum: 0, count: 0 };
+    productRatings[r.product_id].sum += r.rating;
+    productRatings[r.product_id].count++;
+  });
+
+  Object.entries(productRatings).forEach(([id, data]) => {
+    const rating = data.sum / data.count;
+    productScores[Number(id)] = (productScores[Number(id)] || 0) + rating;
+  });
+
   const topCategory = Object.entries(categoryScores).sort((a, b) => b[1] - a[1])[0]?.[0];
 
-  const recommendations = Object.entries(productScores)
+  let recommendations = Object.entries(productScores)
     .filter(([id]) => {
       const p = products.find((pr) => pr.product_id === Number(id));
-      return p && p.price <= user.budget && (topCategory ? p.category === topCategory : true) && !interactedIds.has(Number(id));
+      return p && p.price <= user.budget * 1.2 && (topCategory ? p.category === topCategory : true) && !interactedIds.has(Number(id));
     })
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([id]) => products.find((p) => p.product_id === Number(id))!)
     .filter(Boolean);
 
-  // إذا لم يكن هناك كافي، أضف منتجات عالية التقييم من الفئة المفضلة
   if (recommendations.length < 5 && topCategory) {
     const additional = products
-      .filter((p) => p.category === topCategory && p.price <= user.budget && !interactedIds.has(p.product_id) && !recommendations.some((r) => r.product_id === p.product_id))
+      .filter((p) => p.category === topCategory && p.price <= user.budget * 1.5 && !interactedIds.has(p.product_id) && !recommendations.some((r) => r.product_id === p.product_id))
       .sort((a, b) => b.avgRating - a.avgRating)
       .slice(0, 5 - recommendations.length);
     recommendations.push(...additional);
+  }
+
+  if (recommendations.length < 5) {
+    const topRated = products
+      .filter((p) => !interactedIds.has(p.product_id) && !recommendations.some((r) => r.product_id === p.product_id))
+      .sort((a, b) => b.avgRating - a.avgRating)
+      .slice(0, 5 - recommendations.length);
+    recommendations.push(...topRated);
+  }
+
+  if (recommendations.length < 5) {
+    const remaining = products
+      .filter((p) => !interactedIds.has(p.product_id) && !recommendations.some((r) => r.product_id === p.product_id))
+      .slice(0, 5 - recommendations.length);
+    recommendations.push(...remaining);
   }
 
   return recommendations.slice(0, 5);
