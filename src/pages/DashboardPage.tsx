@@ -55,7 +55,6 @@ export default function DashboardPage() {
             disabled={loading.optimized}
             className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <Sparkles className="h-5 w-5" />
             {loading.optimized ? "جاري تحسين التوصيات..." : showOptimized ? "إخفاء التوصيات المحسنة" : "تحسين التوصيات"}
           </button>
         </div>
@@ -66,7 +65,6 @@ export default function DashboardPage() {
             subtitle="5 منتجات مخصصة بناءً على ميزانيتك، اهتماماتك، وتفاعلاتك"
             products={optimizedRecs}
             loading={loading.optimized}
-            icon={<Sparkles className="h-5 w-5" />}
           />
         )}
 
@@ -75,7 +73,6 @@ export default function DashboardPage() {
           subtitle={`نوصيك بهذه المنتجات لأنك أبديت اهتماماً بـ ${categoryNameAr[categoryRecs.category] || categoryRecs.category}`}
           products={categoryRecs.products}
           loading={loading.category}
-          icon={<Layers className="h-5 w-5" />}
         />
       </main>
 
